@@ -673,9 +673,7 @@ class Acode {
 														pluginId,
 														remotePlugin.name,
 														purchaseToken,
-													).then(() => {
-														resolve();
-													});
+													).then(() => resolve(), reject);
 												},
 											);
 										});

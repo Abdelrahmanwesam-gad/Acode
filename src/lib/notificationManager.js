@@ -8,14 +8,14 @@ import { animate } from "motion";
  * Notification create param
  * @typedef {object} NotificationProps
  * @prop {string} [props.id]
- * @prop {string} props.title
- * @prop {string} props.message
+ * @prop {string | (() => string)} props.title a function is read again while loading
+ * @prop {string | (() => string)} props.message a function is read again while loading
  * @prop {string} [props.icon]
  * @prop {number} [props.time]
  * @prop {(notification: NotificationProps) => void} [props.action]
  * @prop {(notification: NotificationProps) => void} [props.onDismiss]
- * @prop {{text:string, icon?:string, action:(notification: NotificationProps) => void}[]} [props.actions]
- * @prop {() => number} [props.progress]
+ * @prop {{text:string, icon?:string, visible?: () => boolean, action:(notification: NotificationProps) => void}[]} [props.actions]
+ * @prop {() => number | null} [props.progress] percentage shown while loading, null when unknown
  * @prop {() => loading} [props.loading = false]
  * @prop {"info"|"success"|"warning"|"error"} [props.type]
  */
@@ -151,9 +151,23 @@ class NotificationManager {
 		}
 
 		const safeIcon = this.#parseIcon(notification.icon);
-		const safeTitle = this.#sanitizeText(notification.title);
-		const safeMessage = this.#sanitizeText(notification.message);
 		const elementRef = Ref();
+		const titleRef = Ref();
+		const messageRef = Ref();
+		const actions = (notification.actions ?? []).map((action) => ({
+			...action,
+			ref: Ref(),
+		}));
+		const updateContent = () => {
+			this.#updateText(titleRef, notification.title);
+			this.#updateText(messageRef, notification.message);
+			for (const { ref, visible } of actions) {
+				if (visible) ref.el.hidden = !visible();
+			}
+			const percent = notification.progress?.() ?? null;
+			elementRef.classList.toggle("determinate", percent !== null);
+			elementRef.style.setProperty("--progress", `${percent ?? 0}%`);
+		};
 
 		if (typeof notification.loading === "function" && notification.loading()) {
 			elementRef.onref = (el) => {
@@ -170,6 +184,7 @@ class NotificationManager {
 
 							elementRef.classList.remove("loading");
 						} else {
+							updateContent();
 							requestAnimationFrame(nextFrame);
 						}
 					};
@@ -191,7 +206,7 @@ class NotificationManager {
 				<div className="notification-header">
 					<div className="notification-icon">{safeIcon}</div>
 					<div className="notification-title">
-						{safeTitle}
+						<span ref={titleRef}>{this.#readText(notification.title)}</span>
 						{type === "notification" && (
 							<small className="notification-time">
 								{this.#formatTime(notification.time)}
@@ -203,25 +218,27 @@ class NotificationManager {
 						onclick={onDismiss}
 					/>
 				</div>
-				<div className="notification-message">{safeMessage}</div>
-				{Array.isArray(notification.actions) &&
-					notification.actions.length > 0 && (
-						<div className="notification-actions">
-							{notification.actions.map((action) => (
-								<button
-									type="button"
-									className="notification-action"
-									onclick={(event) => {
-										event.stopPropagation();
-										action.action?.(notification);
-									}}
-								>
-									{action.icon && <span className={`icon ${action.icon}`} />}
-									<span>{this.#sanitizeText(action.text)}</span>
-								</button>
-							))}
-						</div>
-					)}
+				<div ref={messageRef} className="notification-message">
+					{this.#readText(notification.message)}
+				</div>
+				{actions.length > 0 && (
+					<div className="notification-actions">
+						{actions.map((action) => (
+							<button
+								ref={action.ref}
+								type="button"
+								className="notification-action"
+								onclick={(event) => {
+									event.stopPropagation();
+									action.action?.(notification);
+								}}
+							>
+								{action.icon && <span className={`icon ${action.icon}`} />}
+								<span>{this.#sanitizeText(action.text)}</span>
+							</button>
+						))}
+					</div>
+				)}
 			</div>
 		);
 	}
@@ -272,6 +289,7 @@ class NotificationManager {
 	/**
 	 * Notification create
 	 * @param {NotificationProps} notification
+	 * @returns {NotificationProps} the notification to pass to `closeNotification`
 	 */
 	pushNotification(notification) {
 		if (!notification) {
@@ -313,6 +331,8 @@ class NotificationManager {
 				{ type: "spring", stiffness: 300, damping: 26 },
 			);
 		}
+
+		return notification;
 	}
 
 	#parseIcon(icon) {
@@ -326,6 +346,15 @@ class NotificationManager {
 			return <img src={icon} alt="notification" width="16" height="16" />;
 		}
 		return <span className={`icon ${icon}`} />;
+	}
+
+	#readText(text) {
+		return this.#sanitizeText(typeof text === "function" ? text() : text);
+	}
+
+	#updateText(ref, text) {
+		const newText = this.#readText(text);
+		if (ref.textContent !== newText) ref.textContent = newText;
 	}
 
 	#sanitizeText(text) {

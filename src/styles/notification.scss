@@ -14,6 +14,11 @@
 
   &.loading {
     @include mixins.bar-loader(30%, 2px);
+
+    &.determinate::after {
+      width: var(--progress);
+      animation: none;
+    }
   }
 
   .notification-header {
@@ -77,6 +82,10 @@
     margin-top: -2px;
   }
 
+  .notification-action[hidden] {
+    display: none;
+  }
+
   .notification-action {
     display: inline-flex;
     align-items: center;
@@ -135,7 +144,7 @@
 
   &.error {
     .notification-icon {
-      color: var(--error-color);
+      color: var(--error-text-color);
     }
   }
 }
