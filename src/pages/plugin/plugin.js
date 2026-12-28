@@ -11,11 +11,12 @@ import auth, { loginEvents } from "lib/auth";
 import config from "lib/config";
 import customTab from "lib/customTab";
 import installPlugin from "lib/installPlugin";
-import InstallState from "lib/installState";
+import isPluginInstalled from "lib/isPluginInstalled";
 import platform from "lib/platform";
-import { getActiveInstall } from "lib/pluginInstall";
+import { getInstallUsing, onPluginInstalled } from "lib/pluginInstall";
 import settings from "lib/settings";
 import { isInterstitialReady, loadInterstitial } from "lib/startAd";
+import uninstallPlugin, { confirmUninstall } from "lib/uninstallPlugin";
 import markdownIt from "markdown-it";
 import anchor from "markdown-it-anchor";
 import markdownItFootnote from "markdown-it-footnote";
@@ -26,7 +27,7 @@ import helpers from "utils/helpers";
 import loadMimeTypes from "utils/mimeTypes";
 import Url from "utils/Url";
 import { isVersionGreater } from "utils/version";
-import view, { cleanups } from "./plugin.view.js";
+import view from "./plugin.view.js";
 
 let $lastPluginPage;
 
@@ -48,16 +49,9 @@ export default async function PluginInclude(
 	}
 
 	const $page = Page(strings["plugin"]);
-	const activeInstall = getActiveInstall(id);
-	// Once an install cannot be cancelled, it is replacing the files.
-	let isBeingWritten = activeInstall?.canCancel === false;
-	if (isBeingWritten && activeInstall.source !== id) {
-		// The store has no details of a plugin installed from a URL.
-		await activeInstall.finished.catch(() => {});
-		isBeingWritten = false;
-	}
-	let installed =
-		!isBeingWritten && (await fsOperation(PLUGIN_DIR, id).exists());
+	const activeInstall = getInstallUsing(id);
+	const cleanups = [trackInstalls($page)];
+	let installed = await isPluginInstalled(id);
 	let plugin = {};
 	let currentVersion = "";
 	let purchased = false;
@@ -91,7 +85,6 @@ export default async function PluginInclude(
 		});
 	};
 
-	cleanups.push(trackInstalls($page));
 	$lastPluginPage = $page;
 	app.append($page);
 	helpers.showAd();
@@ -230,6 +223,7 @@ export default async function PluginInclude(
 
 		$page.settitle(plugin.name);
 		render();
+		cleanups.push(onPluginInstalled(showInstalled));
 		if (activeInstall) showResultOf(activeInstall);
 
 		if (installOnRender && !installed) {
@@ -246,54 +240,58 @@ export default async function PluginInclude(
 	async function showResultOf(pluginInstall) {
 		await pluginInstall.finished.catch(() => {});
 		if (cancelled) return;
-		installed = await fsOperation(PLUGIN_DIR, id).exists();
+		installed = await isPluginInstalled(id);
 		if (pluginInstall.status === "installed") update = false;
+		render();
+	}
+
+	function showInstalled(installedId) {
+		if (installedId !== id) return;
+		installed = true;
+		update = false;
 		render();
 	}
 
 	async function install() {
 		try {
-			await Promise.all([
-				loadAd(this),
-				installPlugin(plugin.source || id, plugin.name, purchaseToken, {
-					pluginId: id,
-				}),
-			]);
+			const adLoad = loadAd();
+			await installPlugin(plugin.source || id, plugin.name, purchaseToken, {
+				pluginId: id,
+			});
 			if (onInstall) onInstall(plugin);
 			if (cancelled) return;
 			installed = true;
 			update = false;
-			if (!plugin.price) {
-				await helpers.showInterstitialIfReady();
-			}
 			render();
+			await showAdAfter(adLoad);
 		} catch (err) {
 			// The install notification already shows the error.
 			if (!helpers.isCancelled(err)) window.log("error", err);
 		}
 	}
 
+	async function askToUninstall() {
+		if (!(await confirmUninstall(plugin.name))) return;
+		for (const $button of $page.getAll(".action-buttons .btn")) {
+			$button.disabled = true;
+		}
+		await uninstall();
+	}
+
 	async function uninstall() {
 		try {
-			const pluginDir = Url.join(PLUGIN_DIR, plugin.id);
-			const state = await InstallState.new(plugin.id);
-			await Promise.all([
-				loadAd(this),
-				fsOperation(pluginDir).delete(),
-				state.delete(state.storeUrl),
-			]);
-			acode.unmountPlugin(plugin.id);
+			const adLoad = loadAd();
+			await uninstallPlugin(plugin.id);
 			if (onUninstall) onUninstall(plugin.id);
 			installed = false;
 			update = false;
-			if (!plugin.price) {
-				await helpers.showInterstitialIfReady();
-			}
 			render();
+			await showAdAfter(adLoad);
 		} catch (err) {
 			console.log("Uninstall error", err);
 			window.log("error", err);
 			helpers.error(err);
+			render();
 		}
 	}
 
@@ -495,7 +493,7 @@ export default async function PluginInclude(
 			buy,
 			refund,
 			install,
-			uninstall,
+			uninstall: askToUninstall,
 			currentVersion,
 			minVersionCode,
 			isSupported,
@@ -610,22 +608,20 @@ export default async function PluginInclude(
 		}
 	}
 
-	async function loadAd(el) {
-		// Purchases and refunds call install/uninstall without a button. Those are
-		// paid plugins, which never show an ad afterwards, so there is nothing to load.
-		if (!el || !helpers.canShowAds()) return;
-		const content = [...el.childNodes];
-		el.disabled = true;
+	async function loadAd() {
+		// Paid plugins never show an ad afterwards.
+		if (plugin.price || !helpers.canShowAds()) return;
 		try {
-			if (await isInterstitialReady()) return;
-			el.textContent = strings["loading..."];
-			await loadInterstitial();
+			if (!(await isInterstitialReady())) await loadInterstitial();
 		} catch (error) {
 			console.warn("Failed to load plugin page ad.", error);
-		} finally {
-			el.replaceChildren(...content);
-			el.disabled = false;
 		}
+	}
+
+	async function showAdAfter(adLoad) {
+		await adLoad;
+		if (cancelled || plugin.price) return;
+		await helpers.showInterstitialIfReady();
 	}
 
 	async function getPurchase(sku) {

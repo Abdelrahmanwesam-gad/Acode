@@ -1034,5 +1034,7 @@
 	"theme-editor:dangerTextColor": "Text on danger",
 	"theme-editor:borderColor": "Dividers",
 	"theme-editor:scrollbarColor": "Scrollbar",
-	"theme-editor:boxShadowColor": "Shadows"
+	"theme-editor:boxShadowColor": "Shadows",
+	"uninstall plugin confirmation": "卸载“{name}”？其文件将被删除。",
+	"plugin needs dependencies": "此插件还需要：{plugins}。全部安装？"
 }

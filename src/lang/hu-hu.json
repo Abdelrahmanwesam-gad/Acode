@@ -1034,5 +1034,7 @@
 	"theme-editor:dangerTextColor": "Szöveg a veszélyjelzésen",
 	"theme-editor:borderColor": "Elválasztók",
 	"theme-editor:scrollbarColor": "Görgetősáv",
-	"theme-editor:boxShadowColor": "Árnyékok"
+	"theme-editor:boxShadowColor": "Árnyékok",
+	"uninstall plugin confirmation": "Eltávolítja a következőt: „{name}”? A fájljai törlődnek.",
+	"plugin needs dependencies": "Ennek a bővítménynek ezekre is szüksége van: {plugins}. Telepíti az összeset?"
 }

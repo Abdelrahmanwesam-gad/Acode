@@ -1034,5 +1034,7 @@
 	"theme-editor:dangerTextColor": "Text on danger",
 	"theme-editor:borderColor": "Dividers",
 	"theme-editor:scrollbarColor": "Scrollbar",
-	"theme-editor:boxShadowColor": "Shadows"
+	"theme-editor:boxShadowColor": "Shadows",
+	"uninstall plugin confirmation": "«{name}» حذف نصب شود؟ فایل‌های آن پاک می‌شوند.",
+	"plugin needs dependencies": "این افزونه به این موارد هم نیاز دارد: {plugins}. همه نصب شوند؟"
 }
